@@ -1,0 +1,23 @@
+<launch>
+  <!-- Orin: local board stats + logger + RTT reflector. Run yolo_inference separately.
+       Mobile robot (also Jetson): same ROS master, run board_telemetry there with
+       board_id:=robot and topic:=/experiment/board_telemetry/robot so both streams are logged. -->
+  <arg name="log_path" default="$(env HOME)/experiment_metrics.jsonl"/>
+  <arg name="board_id" default="orin"/>
+  <arg name="board_topic" default="/experiment/board_telemetry/orin"/>
+  <arg name="robot_board_topic" default="/experiment/board_telemetry/robot"/>
+
+  <node pkg="yolo_test" type="board_telemetry_node.py" name="board_telemetry" output="screen">
+    <param name="rate_hz" value="2.0"/>
+    <param name="board_id" value="$(arg board_id)"/>
+    <param name="topic" value="$(arg board_topic)"/>
+  </node>
+
+  <node pkg="yolo_test" type="rtt_reflector_node.py" name="rtt_reflector" output="screen"/>
+
+  <node pkg="yolo_test" type="experiment_metrics_logger.py" name="experiment_metrics_logger" output="screen">
+    <param name="output_path" value="$(arg log_path)"/>
+    <param name="board_topic" value="$(arg board_topic)"/>
+    <param name="robot_board_topic" value="$(arg robot_board_topic)"/>
+  </node>
+</launch>

@@ -1,0 +1,931 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>YOLO &amp; board dashboard</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}"/>
+  <script src="https://cdn.jsdelivr.net/npm/roslib@1/build/roslib.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <header>
+    <h1>YOLO / board dashboard</h1>
+    <span id="connStatus" class="status">disconnected</span>
+    <div class="controls">
+      <label for="wsUrl">Rosbridge</label>
+      <input id="wsUrl" type="text" autocomplete="off" spellcheck="false"
+             value="{{ (ws or default_ws)|e }}"/>
+      <button type="button" id="btnConnect">Connect</button>
+    </div>
+  </header>
+  <main>
+    <div id="cfg"
+         data-cam="{{ (cam or default_cam)|e }}"
+         data-vis="{{ (vis or default_vis)|e }}"
+         data-yolo="{{ (yolo or default_yolo)|e }}"
+         data-link="{{ (link or default_link)|e }}"
+         data-rtt="{{ (rtt or default_rtt)|e }}"
+         data-boards="{{ (boards or default_boards)|e }}"
+         style="display:none"></div>
+
+    <section class="images">
+      <figure>
+        <figcaption>Camera</figcaption>
+        <img id="imgCam" alt="camera"/>
+      </figure>
+      <figure>
+        <figcaption>Detections</figcaption>
+        <img id="imgVis" alt="detections"/>
+      </figure>
+    </section>
+
+    <section class="dashboard-grid">
+      <div class="card span-8" id="yoloCard">
+        <div class="card-head">
+          <h2>Perception metrics</h2>
+          <span class="topic-pill" id="yoloTopicPill"></span>
+        </div>
+        <div id="yoloError" class="board-placeholder" style="display:none"></div>
+        <div id="yoloBody">
+          <div class="hero-row">
+            <div class="hero-tile">
+              <span class="hero-val" id="yDet">—</span>
+              <span class="hero-lbl">Detections</span>
+            </div>
+            <div class="hero-tile">
+              <span class="hero-val" id="yInf">—</span>
+              <span class="hero-lbl">Inference ms</span>
+            </div>
+            <div class="hero-tile">
+              <span class="hero-val" id="yE2e">—</span>
+              <span class="hero-lbl">End-to-end ms</span>
+            </div>
+            <div class="hero-tile">
+              <span class="hero-val" id="yTotal">—</span>
+              <span class="hero-lbl">Node total ms</span>
+            </div>
+          </div>
+          <div class="chart-container">
+            <canvas id="chartYolo" aria-label="YOLO timing chart"></canvas>
+          </div>
+          <div class="score-row">
+            <div class="score-pill">
+              <label>Mean score</label>
+              <div class="bar-track score-bar-track">
+                <div class="score-bar-fill" id="yMeanBar"></div>
+              </div>
+              <span class="val" id="yMeanVal">—</span>
+            </div>
+            <div class="score-pill">
+              <label>Max score</label>
+              <div class="bar-track score-bar-track">
+                <div class="score-bar-fill" id="yMaxBar"></div>
+              </div>
+              <span class="val" id="yMaxVal">—</span>
+            </div>
+          </div>
+          <details class="card-details">
+            <summary>Model &amp; pipeline</summary>
+            <div class="meta-grid" id="yoloMeta"></div>
+          </details>
+        </div>
+      </div>
+
+      <div class="card span-4 network-card">
+        <div class="card-head">
+          <h2>Network</h2>
+        </div>
+        <div class="network-split">
+          <div class="network-block">
+            <div class="card-head mini-head">
+              <h3>Wi-Fi link</h3>
+              <span class="topic-pill" id="linkTopicPill"></span>
+            </div>
+            <p id="linkWait" class="board-placeholder">Waiting for link telemetry…</p>
+            <div id="linkBody" style="display:none">
+              <div class="hero-row">
+                <div class="hero-tile">
+                  <span class="hero-val" id="lDbm">—</span>
+                  <span class="hero-lbl">RSSI dBm</span>
+                </div>
+                <div class="hero-tile">
+                  <span class="hero-val" id="lPct">—</span>
+                  <span class="hero-lbl">Quality</span>
+                </div>
+              </div>
+              <div class="chart-container chart-sm">
+                <canvas id="chartLink" aria-label="Wi-Fi signal chart"></canvas>
+              </div>
+              <details class="card-details">
+                <summary>Link info</summary>
+                <div class="meta-grid" id="linkMeta"></div>
+              </details>
+            </div>
+          </div>
+          <div class="network-block">
+            <div class="card-head mini-head">
+              <h3>Round-trip time</h3>
+              <span class="topic-pill" id="rttTopicPill"></span>
+            </div>
+            <p id="rttWait" class="board-placeholder">Waiting for RTT telemetry…</p>
+            <div id="rttBody" style="display:none">
+              <div class="hero-row">
+                <div class="hero-tile">
+                  <span class="hero-val" id="rttNow">—</span>
+                  <span class="hero-lbl">RTT ms</span>
+                </div>
+                <div class="hero-tile">
+                  <span class="hero-val" id="rttOneWay">—</span>
+                  <span class="hero-lbl">One-way est. ms</span>
+                </div>
+              </div>
+              <div class="chart-container chart-sm">
+                <canvas id="chartRtt" aria-label="RTT chart"></canvas>
+              </div>
+              <details class="card-details">
+                <summary>Window stats</summary>
+                <div class="meta-grid" id="rttMeta"></div>
+              </details>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="board-panels-wrap" id="boardPanels"></div>
+    </section>
+
+    <p class="hint">
+      Flask serves this page only; your browser connects to rosbridge. No ROS is required on this PC.
+      Tune topics via <code>?ws=…&amp;yolo=…&amp;link=…&amp;rtt=…&amp;boards=…</code> or env vars on the Flask process.
+    </p>
+  </main>
+
+  <script>
+(function () {
+  const cfg = document.getElementById("cfg");
+  const CAM_TOPIC = cfg.dataset.cam;
+  const VIS_TOPIC = cfg.dataset.vis;
+  const YOLO_TOPIC = cfg.dataset.yolo;
+  const LINK_TOPIC = cfg.dataset.link;
+  const RTT_TOPIC = cfg.dataset.rtt;
+  const BOARD_TOPICS = cfg.dataset.boards.split(",").map(function (s) { return s.trim(); }).filter(Boolean);
+
+  const MAX_POINTS = 96;
+
+  if (typeof Chart !== "undefined") {
+    Chart.defaults.color = "#8b9cb3";
+    Chart.defaults.borderColor = "#2a3848";
+    Chart.defaults.font.family = "'Segoe UI', system-ui, sans-serif";
+  }
+
+  const elStatus = document.getElementById("connStatus");
+  const elWs = document.getElementById("wsUrl");
+  const elCam = document.getElementById("imgCam");
+  const elVis = document.getElementById("imgVis");
+  const elBoardRoot = document.getElementById("boardPanels");
+  const elYoloError = document.getElementById("yoloError");
+  const elYoloBody = document.getElementById("yoloBody");
+  const elLinkBody = document.getElementById("linkBody");
+  const elLinkWait = document.getElementById("linkWait");
+  const elRttBody = document.getElementById("rttBody");
+  const elRttWait = document.getElementById("rttWait");
+  document.getElementById("yoloTopicPill").textContent = YOLO_TOPIC;
+  document.getElementById("linkTopicPill").textContent = LINK_TOPIC;
+  document.getElementById("rttTopicPill").textContent = RTT_TOPIC;
+
+  let ros = null;
+  let subs = [];
+  let yoloTimelineChart = null;
+  let linkTimelineChart = null;
+  let rttTimelineChart = null;
+  let rttWindow = [];
+
+  function setStatus(text, cls) {
+    elStatus.textContent = text;
+    elStatus.className = "status" + (cls ? " " + cls : "");
+  }
+
+  function destroyCharts() {
+    var cy = document.getElementById("chartYolo");
+    if (cy && typeof Chart !== "undefined") {
+      var ch = Chart.getChart(cy);
+      if (ch) ch.destroy();
+    }
+    yoloTimelineChart = null;
+    var cl = document.getElementById("chartLink");
+    if (cl && typeof Chart !== "undefined") {
+      var chl = Chart.getChart(cl);
+      if (chl) chl.destroy();
+    }
+    linkTimelineChart = null;
+    var cr = document.getElementById("chartRtt");
+    if (cr && typeof Chart !== "undefined") {
+      var chr = Chart.getChart(cr);
+      if (chr) chr.destroy();
+    }
+    rttTimelineChart = null;
+    rttWindow = [];
+    elBoardRoot.querySelectorAll("canvas.board-history").forEach(function (cv) {
+      var c = Chart.getChart(cv);
+      if (c) c.destroy();
+    });
+  }
+
+  function initYoloTimelineChart() {
+    var ctx = document.getElementById("chartYolo");
+    if (!ctx || typeof Chart === "undefined") return;
+    yoloTimelineChart = new Chart(ctx, {
+      type: "line",
+      data: {
+        labels: [],
+        datasets: [
+          {
+            label: "Inference ms",
+            data: [],
+            borderColor: "#5eb8ff",
+            backgroundColor: "rgba(94, 184, 255, 0.12)",
+            tension: 0.25,
+            fill: true,
+            yAxisID: "y",
+            pointRadius: 0,
+            borderWidth: 2
+          },
+          {
+            label: "E2E ms",
+            data: [],
+            borderColor: "#c49dff",
+            backgroundColor: "rgba(196, 157, 255, 0.08)",
+            tension: 0.25,
+            fill: true,
+            yAxisID: "y",
+            pointRadius: 0,
+            borderWidth: 2
+          },
+          {
+            label: "Detections",
+            data: [],
+            borderColor: "#ffd166",
+            tension: 0.2,
+            fill: false,
+            yAxisID: "y1",
+            pointRadius: 0,
+            borderWidth: 2,
+            borderDash: [5, 4]
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: "index", intersect: false },
+        scales: {
+          x: { display: false },
+          y: {
+            position: "left",
+            title: { display: true, text: "Latency (ms)" },
+            grid: { color: "rgba(42, 56, 72, 0.9)" },
+            beginAtZero: true
+          },
+          y1: {
+            position: "right",
+            title: { display: true, text: "Detections" },
+            grid: { drawOnChartArea: false },
+            beginAtZero: true,
+            ticks: { precision: 0 }
+          }
+        },
+        plugins: {
+          legend: {
+            position: "bottom",
+            labels: { boxWidth: 12, padding: 16, font: { size: 11 } }
+          },
+          tooltip: {
+            callbacks: {
+              title: function () {
+                return "Recent samples";
+              }
+            }
+          }
+        }
+      }
+    });
+  }
+
+  function pushYoloSample(inf, e2e, det) {
+    if (!yoloTimelineChart) return;
+    var ch = yoloTimelineChart;
+    ch.data.labels.push("");
+    ch.data.datasets[0].data.push(Number(inf) || 0);
+    ch.data.datasets[1].data.push(Number(e2e) || 0);
+    ch.data.datasets[2].data.push(Number(det) || 0);
+    while (ch.data.labels.length > MAX_POINTS) {
+      ch.data.labels.shift();
+      ch.data.datasets.forEach(function (d) {
+        d.data.shift();
+      });
+    }
+    ch.update("none");
+  }
+
+  function initLinkTimelineChart() {
+    var ctx = document.getElementById("chartLink");
+    if (!ctx || typeof Chart === "undefined") return;
+    linkTimelineChart = new Chart(ctx, {
+      type: "line",
+      data: {
+        labels: [],
+        datasets: [
+          {
+            label: "Signal dBm",
+            data: [],
+            borderColor: "#7ec8ff",
+            backgroundColor: "rgba(126, 200, 255, 0.14)",
+            fill: true,
+            tension: 0.25,
+            pointRadius: 0,
+            borderWidth: 2
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        scales: {
+          x: { display: false },
+          y: {
+            reverse: false,
+            suggestedMin: -90,
+            suggestedMax: -30,
+            title: { display: true, text: "dBm" }
+          }
+        },
+        plugins: {
+          legend: { display: false }
+        }
+      }
+    });
+  }
+
+  function pushLinkSample(dbm) {
+    if (!linkTimelineChart) return;
+    var ch = linkTimelineChart;
+    ch.data.labels.push("");
+    ch.data.datasets[0].data.push(Number(dbm) || 0);
+    while (ch.data.labels.length > MAX_POINTS) {
+      ch.data.labels.shift();
+      ch.data.datasets[0].data.shift();
+    }
+    ch.update("none");
+  }
+
+  function initRttTimelineChart() {
+    var ctx = document.getElementById("chartRtt");
+    if (!ctx || typeof Chart === "undefined") return;
+    rttTimelineChart = new Chart(ctx, {
+      type: "line",
+      data: {
+        labels: [],
+        datasets: [
+          {
+            label: "RTT ms",
+            data: [],
+            borderColor: "#5ed39f",
+            backgroundColor: "rgba(94, 211, 159, 0.14)",
+            fill: true,
+            tension: 0.25,
+            pointRadius: 0,
+            borderWidth: 2
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        scales: {
+          x: { display: false },
+          y: { beginAtZero: true, title: { display: true, text: "ms" } }
+        },
+        plugins: { legend: { display: false } }
+      }
+    });
+  }
+
+  function pushRttSample(ms) {
+    if (!rttTimelineChart) return;
+    var ch = rttTimelineChart;
+    ch.data.labels.push("");
+    ch.data.datasets[0].data.push(Number(ms) || 0);
+    while (ch.data.labels.length > MAX_POINTS) {
+      ch.data.labels.shift();
+      ch.data.datasets[0].data.shift();
+    }
+    ch.update("none");
+  }
+
+  function setBarPct(el, pct, highClass) {
+    var p = Math.max(0, Math.min(100, pct));
+    el.style.width = p + "%";
+    el.classList.remove("heat-high", "heat-mid");
+    if (highClass && p >= 90) el.classList.add("heat-high");
+    else if (highClass && p >= 70) el.classList.add("heat-mid");
+  }
+
+  function applyYoloMessage(m) {
+    if (!m) return;
+    document.getElementById("yDet").textContent = m.num_detections != null ? m.num_detections : "—";
+    document.getElementById("yInf").textContent =
+      m.yolo_inference_ms != null ? Number(m.yolo_inference_ms).toFixed(1) : "—";
+    document.getElementById("yE2e").textContent =
+      m.e2e_latency_ms != null ? Number(m.e2e_latency_ms).toFixed(1) : "—";
+    document.getElementById("yTotal").textContent =
+      m.total_node_ms != null ? Number(m.total_node_ms).toFixed(1) : "—";
+
+    var mean = Number(m.mean_detection_score) || 0;
+    var mx = Number(m.max_detection_score) || 0;
+    document.getElementById("yMeanVal").textContent = mean.toFixed(3);
+    document.getElementById("yMaxVal").textContent = mx.toFixed(3);
+    setBarPct(document.getElementById("yMeanBar"), mean * 100, true);
+    setBarPct(document.getElementById("yMaxBar"), mx * 100, true);
+
+    pushYoloSample(m.yolo_inference_ms, m.e2e_latency_ms, m.num_detections);
+
+    var meta = document.getElementById("yoloMeta");
+    meta.innerHTML = [
+      metaRow("Model", m.model_path),
+      metaRow("Device", m.device),
+      metaRow("Input", (m.input_width || 0) + " × " + (m.input_height || 0)),
+      metaRow("imgsz / conf", (m.imgsz != null ? m.imgsz : "—") + " / " + (m.conf_threshold != null ? m.conf_threshold : "—")),
+      metaRow("Decode ms", m.decode_ms != null ? Number(m.decode_ms).toFixed(2) : "—"),
+      metaRow("Pre / post ms", fmtPair(m.yolo_preprocess_ms, m.yolo_postprocess_ms))
+    ].join("");
+  }
+
+  function applyLinkMessage(m) {
+    if (!m) return;
+    elLinkWait.style.display = "none";
+    elLinkBody.style.display = "block";
+
+    var dbm = Number(m.signal_dbm);
+    var pct = Number(m.signal_percent);
+    document.getElementById("lDbm").textContent = Number.isFinite(dbm) ? dbm.toFixed(0) : "—";
+    document.getElementById("lPct").textContent =
+      Number.isFinite(pct) && pct >= 0 ? pct.toFixed(0) + "%" : "—";
+
+    if (Number.isFinite(dbm)) {
+      pushLinkSample(dbm);
+    }
+
+    document.getElementById("linkMeta").innerHTML = [
+      metaRow("Interface", m.interface || "—"),
+      metaRow("SSID", m.ssid || "—")
+    ].join("");
+  }
+
+  function applyRttMessage(m) {
+    var ms = Number(m && m.data);
+    if (!Number.isFinite(ms) || ms < 0) return;
+
+    elRttWait.style.display = "none";
+    elRttBody.style.display = "block";
+
+    document.getElementById("rttNow").textContent = ms.toFixed(1);
+    document.getElementById("rttOneWay").textContent = (ms / 2).toFixed(1);
+
+    rttWindow.push(ms);
+    if (rttWindow.length > MAX_POINTS) rttWindow.shift();
+    pushRttSample(ms);
+
+    var min = Math.min.apply(null, rttWindow);
+    var max = Math.max.apply(null, rttWindow);
+    var sum = rttWindow.reduce(function (a, b) { return a + b; }, 0);
+    var avg = rttWindow.length ? sum / rttWindow.length : 0;
+
+    document.getElementById("rttMeta").innerHTML = [
+      metaRow("Window samples", rttWindow.length),
+      metaRow("Min RTT (ms)", min.toFixed(2)),
+      metaRow("Avg RTT (ms)", avg.toFixed(2)),
+      metaRow("Max RTT (ms)", max.toFixed(2))
+    ].join("");
+  }
+
+  function metaRow(k, v) {
+    return (
+      "<div><span class=\"meta-k\">" +
+      escapeHtml(k) +
+      "</span><br/><span class=\"meta-v\">" +
+      escapeHtml(String(v == null ? "—" : v)) +
+      "</span></div>"
+    );
+  }
+
+  function fmtPair(a, b) {
+    var x = a != null ? Number(a).toFixed(2) : "—";
+    var y = b != null ? Number(b).toFixed(2) : "—";
+    return x + " / " + y;
+  }
+
+  function escapeHtml(s) {
+    return String(s)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function tempClass(c) {
+    var t = Number(c);
+    if (t >= 75) return "heat-high";
+    if (t >= 55) return "heat-mid";
+    return "heat-low";
+  }
+
+  function isValidTemp(v) {
+    var t = Number(v);
+    if (!Number.isFinite(t)) return false;
+    if (t <= -100) return false;
+    if (t > 150) return false;
+    return true;
+  }
+
+  function buildBoardCard(topic) {
+    var card = document.createElement("div");
+    card.className = "card board-card";
+    card.innerHTML =
+      '<div class="card-head">' +
+      '<h2 class="board-title">Board</h2>' +
+      '<span class="topic-pill">' +
+      escapeHtml(topic) +
+      "</span></div>" +
+      '<p class="board-placeholder board-wait">Resolving topic…</p>' +
+      '<div class="board-body" style="display:none">' +
+      '<div class="gauge-row">' +
+      '<div class="gauge-block"><label><span>CPU</span><span class="gauge-val cpu-pct">0%</span></label>' +
+      '<div class="bar-track"><div class="bar-fill cpu cpu-bar"></div></div></div>' +
+      '<div class="gauge-block"><label><span>GPU</span><span class="gauge-val gpu-pct">0%</span></label>' +
+      '<div class="bar-track"><div class="bar-fill gpu gpu-bar"></div></div></div>' +
+      '<div class="gauge-block"><label><span>RAM</span><span class="gauge-val ram-pct">0%</span></label>' +
+      '<div class="ram-mb-line ram-mb">0 / 0 MB</div>' +
+      '<div class="bar-track"><div class="bar-fill ram ram-bar"></div></div></div></div>' +
+      '<div class="chart-container chart-sm"><canvas class="board-history" aria-label="Board load history"></canvas></div>' +
+      '<div class="temp-chips"></div>' +
+      "</div>";
+    return card;
+  }
+
+  function initBoardHistoryChart(canvas) {
+    return new Chart(canvas, {
+      type: "line",
+      data: {
+        labels: [],
+        datasets: [
+          {
+            label: "CPU %",
+            data: [],
+            borderColor: "#3dcc85",
+            tension: 0.25,
+            pointRadius: 0,
+            borderWidth: 2
+          },
+          {
+            label: "GPU %",
+            data: [],
+            borderColor: "#b388ff",
+            tension: 0.25,
+            pointRadius: 0,
+            borderWidth: 2
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: "index", intersect: false },
+        scales: {
+          x: { display: false },
+          y: {
+            min: 0,
+            max: 100,
+            title: { display: true, text: "%" },
+            grid: { color: "rgba(42, 56, 72, 0.9)" }
+          }
+        },
+        plugins: {
+          legend: { position: "bottom", labels: { boxWidth: 10, font: { size: 10 } } }
+        }
+      }
+    });
+  }
+
+  function pushBoardSample(chart, cpu, gpu) {
+    if (!chart) return;
+    chart.data.labels.push("");
+    chart.data.datasets[0].data.push(Number(cpu) || 0);
+    chart.data.datasets[1].data.push(Number(gpu) || 0);
+    while (chart.data.labels.length > MAX_POINTS) {
+      chart.data.labels.shift();
+      chart.data.datasets.forEach(function (d) {
+        d.data.shift();
+      });
+    }
+    chart.update("none");
+  }
+
+  function applyBoardMessage(card, chart, m) {
+    var body = card.querySelector(".board-body");
+    var wait = card.querySelector(".board-wait");
+    if (wait) wait.style.display = "none";
+    body.style.display = "block";
+
+    var title = card.querySelector(".board-title");
+    if (m.board_id) title.textContent = "Board — " + m.board_id;
+
+    var cpu = Math.max(0, Math.min(100, Number(m.cpu_percent) || 0));
+    var gpu = Math.max(0, Math.min(100, Number(m.gpu_percent) || 0));
+    var ramU = Number(m.ram_used_mb) || 0;
+    var ramT = Number(m.ram_total_mb) || 0;
+    var ramPct = ramT > 0 ? Math.min(100, (ramU / ramT) * 100) : 0;
+
+    card.querySelector(".cpu-pct").textContent = cpu.toFixed(0) + "%";
+    card.querySelector(".gpu-pct").textContent = gpu.toFixed(0) + "%";
+    card.querySelector(".ram-pct").textContent = ramPct.toFixed(0) + "%";
+    card.querySelector(".ram-mb").textContent =
+      ramT > 0 ? ramU.toFixed(0) + " / " + ramT.toFixed(0) + " MB" : "—";
+
+    var cpuBar = card.querySelector(".cpu-bar");
+    var gpuBar = card.querySelector(".gpu-bar");
+    var ramBar = card.querySelector(".ram-bar");
+    cpuBar.style.width = cpu + "%";
+    gpuBar.style.width = gpu + "%";
+    ramBar.style.width = ramPct + "%";
+    cpuBar.className = "bar-fill cpu cpu-bar" + (cpu >= 90 ? " heat-high" : cpu >= 75 ? " heat-mid" : "");
+    gpuBar.className = "bar-fill gpu gpu-bar" + (gpu >= 90 ? " heat-high" : gpu >= 75 ? " heat-mid" : "");
+    ramBar.className = "bar-fill ram ram-bar" + (ramPct >= 90 ? " heat-high" : ramPct >= 80 ? " heat-mid" : "");
+
+    pushBoardSample(chart, cpu, gpu);
+
+    var chips = card.querySelector(".temp-chips");
+    chips.innerHTML = "";
+    if (m.temp_names && m.temp_c && m.temp_names.length) {
+      for (var i = 0; i < m.temp_names.length; i++) {
+        var name = m.temp_names[i];
+        var tc = m.temp_c[i];
+        if (!isValidTemp(tc)) continue;
+        var chip = document.createElement("div");
+        chip.className = "temp-chip";
+        var t = Number(tc);
+        chip.innerHTML =
+          "<span>" +
+          escapeHtml(String(name)) +
+          '</span><strong class="' +
+          tempClass(t) +
+          '">' +
+          (tc != null ? t.toFixed(1) + " °C" : "—") +
+          "</strong>";
+        chips.appendChild(chip);
+      }
+    }
+  }
+
+  function compressedImageToDataUrl(msg) {
+    if (!msg || msg.data == null) return "";
+    var raw = msg.data;
+    var bytes;
+    if (raw instanceof Uint8Array) {
+      bytes = raw;
+    } else if (Array.isArray(raw)) {
+      bytes = new Uint8Array(raw);
+    } else if (typeof raw === "string") {
+      try {
+        var bin = atob(raw);
+        bytes = new Uint8Array(bin.length);
+        for (var j = 0; j < bin.length; j++) bytes[j] = bin.charCodeAt(j);
+      } catch (e) {
+        return "";
+      }
+    } else {
+      return "";
+    }
+    var mime = "image/jpeg";
+    if (msg.format && msg.format.indexOf("png") !== -1) mime = "image/png";
+    var binary = "";
+    var chunk = 8192;
+    for (var i = 0; i < bytes.length; i += chunk) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, Math.min(i + chunk, bytes.length)));
+    }
+    return "data:" + mime + ";base64," + btoa(binary);
+  }
+
+  var MIN_IMG_MS = 40;
+  function throttleSetImg(img, dataUrl, lastKey) {
+    var now = performance.now();
+    if (now - lastKey.val < MIN_IMG_MS) return;
+    lastKey.val = now;
+    img.src = dataUrl;
+  }
+  var camThrottle = { val: 0 };
+  var visThrottle = { val: 0 };
+
+  function teardownSubs() {
+    destroyCharts();
+    subs.forEach(function (s) {
+      try {
+        s.unsubscribe();
+      } catch (e) {}
+    });
+    subs = [];
+    elBoardRoot.innerHTML = "";
+    elYoloError.style.display = "none";
+    elYoloBody.style.display = "block";
+    elLinkBody.style.display = "none";
+    elLinkWait.style.display = "block";
+    elRttBody.style.display = "none";
+    elRttWait.style.display = "block";
+  }
+
+  function disconnectRos() {
+    teardownSubs();
+    if (ros) {
+      try {
+        ros.close();
+      } catch (e) {}
+      ros = null;
+    }
+    setStatus("disconnected", "");
+  }
+
+  function connectRos() {
+    disconnectRos();
+    var url = elWs.value.trim();
+    if (!url) {
+      setStatus("empty WebSocket URL", "error");
+      return;
+    }
+    setStatus("connecting…", "");
+    ros = new ROSLIB.Ros({ url: url });
+
+    ros.on("connection", function () {
+      setStatus("connected", "connected");
+      elYoloError.style.display = "none";
+      elYoloBody.style.display = "block";
+      elLinkBody.style.display = "none";
+      elLinkWait.style.display = "block";
+      elRttBody.style.display = "none";
+      elRttWait.style.display = "block";
+
+      initYoloTimelineChart();
+      initLinkTimelineChart();
+      initRttTimelineChart();
+
+      var tCam = new ROSLIB.Topic({ ros: ros, name: CAM_TOPIC, messageType: "sensor_msgs/CompressedImage" });
+      tCam.subscribe(function (msg) {
+        var u = compressedImageToDataUrl(msg);
+        if (u) throttleSetImg(elCam, u, camThrottle);
+      });
+      subs.push(tCam);
+
+      var tVis = new ROSLIB.Topic({ ros: ros, name: VIS_TOPIC, messageType: "sensor_msgs/CompressedImage" });
+      tVis.subscribe(function (msg) {
+        var u = compressedImageToDataUrl(msg);
+        if (u) throttleSetImg(elVis, u, visThrottle);
+      });
+      subs.push(tVis);
+
+      var topicTypeCli = new ROSLIB.Service({
+        ros: ros,
+        name: "/rosapi/topic_type",
+        serviceType: "rosapi/TopicType"
+      });
+
+      var diagParts = {};
+      function setDiagLine(topicName, line) {
+        diagParts[topicName] = line;
+        var order = [YOLO_TOPIC, LINK_TOPIC, RTT_TOPIC].concat(BOARD_TOPICS);
+        var diagText = order
+          .map(function (k) {
+            return diagParts[k] || k + ": …";
+          })
+          .join("\n");
+        console.log("[dashboard][topics]\n" + diagText);
+      }
+
+      function resolveAndSubscribe(topicName, onMsg, onNoType) {
+        var req = new ROSLIB.ServiceRequest({ topic: topicName });
+        topicTypeCli.callService(
+          req,
+          function (result) {
+            var mt = (result && result.type) ? String(result.type).trim() : "";
+            setDiagLine(topicName, topicName + " → " + (mt || "(no type / not advertised)"));
+            if (!mt) {
+              if (onNoType) onNoType(topicName);
+              return;
+            }
+            var t = new ROSLIB.Topic({ ros: ros, name: topicName, messageType: mt });
+            t.subscribe(function (msg) {
+              onMsg(msg);
+            });
+            subs.push(t);
+          },
+          function (err) {
+            setDiagLine(
+              topicName,
+              topicName + " → rosapi error: " + (err && err.message ? err.message : err)
+            );
+            if (onNoType) onNoType(topicName);
+          }
+        );
+      }
+
+      resolveAndSubscribe(
+        LINK_TOPIC,
+        function (msg) {
+          try {
+            applyLinkMessage(msg);
+          } catch (e) {
+            console.error(e);
+          }
+        },
+        function () {
+          elLinkWait.textContent = "No link telemetry on this topic.";
+        }
+      );
+
+      resolveAndSubscribe(
+        RTT_TOPIC,
+        function (msg) {
+          try {
+            applyRttMessage(msg);
+          } catch (e) {
+            console.error(e);
+          }
+        },
+        function () {
+          elRttWait.textContent = "No RTT telemetry on this topic.";
+        }
+      );
+
+      resolveAndSubscribe(
+        YOLO_TOPIC,
+        function (msg) {
+          try {
+            applyYoloMessage(msg);
+          } catch (e) {
+            console.error(e);
+          }
+        },
+        function (name) {
+          elYoloBody.style.display = "none";
+          elYoloError.style.display = "block";
+          elYoloError.innerHTML =
+            "<strong>No data for " +
+            escapeHtml(name) +
+            "</strong><br/>Topic not advertised or <code>/rosapi/topic_type</code> failed. " +
+            "Check <code>rostopic list</code> on the robot.";
+        }
+      );
+
+      BOARD_TOPICS.forEach(function (topic) {
+        var card = buildBoardCard(topic);
+        elBoardRoot.appendChild(card);
+        var canvas = card.querySelector("canvas.board-history");
+        var boardChart = null;
+        if (canvas && typeof Chart !== "undefined") {
+          boardChart = initBoardHistoryChart(canvas);
+        }
+
+        resolveAndSubscribe(
+          topic,
+          function (msg) {
+            try {
+              applyBoardMessage(card, boardChart, msg);
+            } catch (e) {
+              console.error(e);
+            }
+          },
+          function () {
+            var w = card.querySelector(".board-wait");
+            if (w) {
+              w.textContent =
+                "No publisher on this topic. Remove it from boards= if this Jetson is offline.";
+            }
+          }
+        );
+      });
+    });
+
+    ros.on("error", function () {
+      setStatus("error", "error");
+    });
+
+    ros.on("close", function () {
+      setStatus("closed", "error");
+      teardownSubs();
+    });
+  }
+
+  document.getElementById("btnConnect").addEventListener("click", connectRos);
+  connectRos();
+})();
+  </script>
+</body>
+</html>

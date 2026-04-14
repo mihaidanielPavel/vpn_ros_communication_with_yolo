@@ -1,0 +1,11 @@
+<launch>
+  <!-- Run on the mobile robot Jetson (same ROS master as Orin). Matches experiment_metrics.launch defaults. -->
+  <arg name="board_id" default="robot"/>
+  <arg name="topic" default="/experiment/board_telemetry/robot"/>
+
+  <node pkg="yolo_test" type="board_telemetry_node.py" name="board_telemetry_robot" output="screen">
+    <param name="rate_hz" value="2.0"/>
+    <param name="board_id" value="$(arg board_id)"/>
+    <param name="topic" value="$(arg topic)"/>
+  </node>
+</launch>
